@@ -20,18 +20,20 @@ enum GraphCalendar {
         return request
     }
 
-    /// Meetings that haven't started yet, skipping all-day, cancelled and declined ones.
+    /// Meetings that haven't started yet, skipping all-day, cancelled, declined and tentative ones.
     static func meetings(from data: Data, now: Date) throws -> [Entry] {
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         if let error = reply.error { throw Office365Error.server(error.message) }
         return (reply.value ?? []).compactMap { event in
             guard event.isAllDay != true, event.isCancelled != true,
-                  event.responseStatus?.response != "declined",
+                  !skippedResponses.contains(event.responseStatus?.response ?? ""),
                   let start = parseUTC(event.start.dateTime), start > now else { return nil }
             let subject = event.subject?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return Entry(kind: .alarm, end: start, label: subject.isEmpty ? "Meeting" : subject, eventID: event.id)
         }
     }
+
+    private static let skippedResponses: Set<String> = ["declined", "tentativelyAccepted"]
 
     /// Graph's "2026-10-24T17:00:00.0000000" (UTC, no zone suffix); fractional seconds are ignored.
     static func parseUTC(_ text: String) -> Date? {
