@@ -6,6 +6,8 @@ struct Entry: Codable {
     let end: Date
     /// Text typed after the time, e.g. "Flip Pancakes" in "5m Flip Pancakes".
     var label = ""
+    /// The Office 365 event this came from; nil for timers and alarms typed in by hand.
+    var eventID: String? = nil
 }
 
 enum EntryParser {

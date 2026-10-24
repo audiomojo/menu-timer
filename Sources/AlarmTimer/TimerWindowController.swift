@@ -142,7 +142,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
     private func caption(for item: TimerModel.Item) -> String {
         let end = timeFormatter.string(from: item.entry.end)
         switch item.entry.kind {
-        case .alarm: return "Alarm · \(end)"
+        case .alarm: return item.entry.eventID == nil ? "Alarm · \(end)" : "Meeting · \(end)"
         case .timer: return item.isRinging ? "Time's up!" : "Timer · ends \(end)"
         }
     }

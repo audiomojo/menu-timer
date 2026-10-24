@@ -30,6 +30,9 @@ final class TimerModel: NSObject {
 
     private let defaults: UserDefaults
     static let defaultsKey = "timers"
+    static let dismissedMeetingsKey = "dismissedMeetings"
+    /// Calendar events the user stopped, so syncing doesn't bring them back.
+    private var dismissedMeetings: Set<String> = []
 
     private var ticker: Timer?
     private let tickInterval: TimeInterval = 0.2
@@ -43,6 +46,7 @@ final class TimerModel: NSObject {
         let saved = defaults.data(forKey: Self.defaultsKey)
             .flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
         timers = saved.sorted { $0.end < $1.end }.map { Item(entry: $0) }
+        dismissedMeetings = Set(defaults.stringArray(forKey: Self.dismissedMeetingsKey) ?? [])
         changed()
     }
 
@@ -55,13 +59,33 @@ final class TimerModel: NSObject {
     @discardableResult
     func add(_ entry: Entry) -> Bool {
         guard !timers.contains(where: { $0.firesWithEntry(entry) }) else { return false }
-        let index = timers.firstIndex { $0.entry.end > entry.end } ?? timers.endIndex
-        timers.insert(Item(entry: entry), at: index)
+        insertSorted(entry)
         changed()
         return true
     }
 
+    /// Makes the meeting timers match today's calendar: adds new meetings, updates moved or renamed
+    /// ones, and drops cancelled ones. Meetings match by event, so two at the same time both show.
+    /// Hand-entered timers, ringing meetings and meetings the user stopped are left alone.
+    func syncMeetings(_ meetings: [Entry]) {
+        var incoming: [String: Entry] = [:]
+        for meeting in meetings { if let id = meeting.eventID { incoming[id] = incoming[id] ?? meeting } }
+        dismissedMeetings.formIntersection(incoming.keys)  // forget events that are gone
+
+        timers.removeAll { item in
+            guard let id = item.entry.eventID, !item.isRinging, !item.isDue else { return false }
+            guard let current = incoming[id] else { return true }
+            return current.end != item.entry.end || current.label != item.entry.label
+        }
+        let shown = Set(timers.compactMap(\.entry.eventID))
+        for (id, meeting) in incoming where !shown.contains(id) && !dismissedMeetings.contains(id) {
+            insertSorted(meeting)
+        }
+        changed()
+    }
+
     func remove(id: UUID) {
+        dismissMeetings(timers.filter { $0.id == id })
         timers.removeAll { $0.id == id }
         changed()
     }
@@ -72,8 +96,18 @@ final class TimerModel: NSObject {
     }
 
     func removeAll() {
+        dismissMeetings(timers)
         timers.removeAll()
         changed()
+    }
+
+    private func dismissMeetings(_ items: [Item]) {
+        dismissedMeetings.formUnion(items.compactMap(\.entry.eventID))
+    }
+
+    private func insertSorted(_ entry: Entry) {
+        let index = timers.firstIndex { $0.entry.end > entry.end } ?? timers.endIndex
+        timers.insert(Item(entry: entry), at: index)
     }
 
     /// Saves the timers and runs the clock only while there's something to count down.
@@ -94,6 +128,7 @@ final class TimerModel: NSObject {
         if let data = try? JSONEncoder().encode(timers.map(\.entry)) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
+        defaults.set(dismissedMeetings.sorted(), forKey: Self.dismissedMeetingsKey)
     }
 
     @objc private func tick() {

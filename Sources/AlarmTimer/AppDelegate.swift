@@ -6,6 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var windowController: TimerWindowController!
     private let soundMenu = SoundMenuController()
+    private lazy var meetingSync = MeetingSync(model: model, auth: auth)
+    private let auth = MicrosoftAuth()
+    private lazy var office365Menu = Office365MenuController(auth: auth, sync: meetingSync)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -25,11 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Right-clicking the window offers the sound choice too.
         let windowMenu = NSMenu()
         windowMenu.addItem(soundMenu.makeItem())
+        windowMenu.addItem(office365Menu.makeItem())
         windowController.panel.contextMenu = windowMenu
         model.onUpdate = { [weak self] in self?.refresh() }
         model.onFire = { [weak self] in self?.windowController.show() }
         refresh()
         windowController.show()
+        meetingSync.start()
     }
 
     private func refresh() {
@@ -55,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
         menu.addItem(.separator())
         menu.addItem(soundMenu.makeItem())
+        menu.addItem(office365Menu.makeItem())
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.target = self
         login.state = LoginItem.isEnabled ? .on : .off
