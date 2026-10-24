@@ -20,7 +20,7 @@ enum GraphCalendar {
         return request
     }
 
-    /// Meetings that haven't started yet, skipping all-day, cancelled, declined and tentative ones.
+    /// Meetings that haven't started yet, skipping all-day, cancelled, declined, tentative and unanswered ones.
     static func meetings(from data: Data, now: Date) throws -> [Entry] {
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         if let error = reply.error { throw Office365Error.server(error.message) }
@@ -33,7 +33,7 @@ enum GraphCalendar {
         }
     }
 
-    private static let skippedResponses: Set<String> = ["declined", "tentativelyAccepted"]
+    private static let skippedResponses: Set<String> = ["declined", "tentativelyAccepted", "notResponded"]
 
     /// Graph's "2026-10-24T17:00:00.0000000" (UTC, no zone suffix); fractional seconds are ignored.
     static func parseUTC(_ text: String) -> Date? {

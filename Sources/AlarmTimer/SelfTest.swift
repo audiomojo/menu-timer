@@ -304,6 +304,7 @@ private func testGraphCalendar(_ run: SelfTestRun) {
       {"id":"cancelled","subject":"Cancelled","isAllDay":false,"isCancelled":true,"start":{"dateTime":"2026-10-24T17:00:00.0000000","timeZone":"UTC"}},
       {"id":"declined","subject":"Declined","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:00:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"declined"}},
       {"id":"tentative","subject":"Maybe","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:30:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"tentativelyAccepted"}},
+      {"id":"unanswered","subject":"Unanswered","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:45:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"notResponded"}},
       {"id":"started","subject":"Already going","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T14:30:00.0000000","timeZone":"UTC"}},
       {"id":"untitled","subject":"  ","start":{"dateTime":"2026-10-24T19:30:00.0000000","timeZone":"UTC"}}
     ]}

@@ -2,7 +2,7 @@
 
 Alarm Timer can read the rest of today's meetings from your Office 365 calendar through Microsoft Graph and add a countdown for each one, labeled with the meeting name. Syncing happens at launch, every 5 minutes, when the Mac wakes, and from **Office 365 → Sync Meetings Now**.
 
-- All-day, cancelled, declined, tentative and already-started meetings are skipped.
+- All-day, cancelled, declined, tentative, unanswered and already-started meetings are skipped.
 - Moved or renamed meetings update; cancelled ones disappear.
 - If you stop a meeting's countdown, it won't come back on the next sync.
 - The app only asks for `Calendars.Read`, which is read-only. Your sign-in token is kept in the macOS Keychain.
