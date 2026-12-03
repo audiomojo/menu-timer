@@ -12,12 +12,14 @@ func runSelfTest() -> Bool {
     testSounds(run)
     testTileSize(run)
     testRowLayout(run)
+    testDockGeometry(run)
+    testDockController(run)
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0
 }
 
 /// Counts and prints failed checks.
-private final class SelfTestRun {
+final class SelfTestRun {
     private(set) var failures = 0
 
     func expect(_ condition: Bool, _ message: @autoclosure () -> String) {
@@ -214,7 +216,7 @@ private func testTileSize(_ run: SelfTestRun) {
     // The window fits its tiles: one more tile, or a bigger size, grows it by exactly that much.
     withTestDefaults { defaults in
         let model = TimerModel(defaults: defaults)
-        let controller = TimerWindowController(model: model, tileSize: .small)
+        let controller = TimerWindowController(model: model, tileSize: .small, dockCenter: NotificationCenter())
         let panel = controller.panel
         func contentHeight() -> CGFloat { panel.contentRect(forFrameRect: panel.frame).height }
         func tileHeights() -> [CGFloat] {

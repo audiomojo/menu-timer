@@ -29,6 +29,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
     private let frameDefaultsKey = "panelFrame"
     /// True while we position the panel ourselves, so only user moves and resizes get saved.
     private var isPlacing = false
+    private var dock: DockController!
 
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -42,7 +43,9 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         return formatter
     }()
 
-    init(model: TimerModel, tileSize: TileSize = .current()) {
+    /// `dockCenter` is how it talks to To Do List; tests pass a private one.
+    init(model: TimerModel, tileSize: TileSize = .current(),
+         dockCenter: NotificationCenter = DistributedNotificationCenter.default()) {
         self.model = model
         self.tileSize = tileSize
         panel = ClickReportingPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 220),
@@ -51,12 +54,15 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         super.init()
 
         configurePanel()
+        dock = DockController(panel: panel, app: "local.alarmtimer", peer: "local.todolist", center: dockCenter)
+        dock.place = { [unowned self] in self.place($0) }
         configureIdleRow()
         panel.contentView = makeContent()
         refresh()
         updateStartButton()
         restoreFrame()
         panel.delegate = self
+        dock.start()
     }
 
     // MARK: Setup
@@ -137,6 +143,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        dock.announce()
     }
 
     func toggle() {
@@ -220,27 +227,22 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
             frame.origin.y = top - frame.size.height
         }
         place(frame)
+        dock?.ownSizeChanged()
     }
 
+    /// Moves the window without counting it as the user's move, and tells To Do List where it is.
     private func place(_ frame: NSRect) {
         isPlacing = true
         panel.setFrame(frame, display: true)
         isPlacing = false
+        dock?.announce()
     }
 
     /// Puts the window back where the user left it. Only the top-left corner and width are used; the height comes from the tiles.
     private func restoreFrame() {
-        if let saved = UserDefaults.standard.string(forKey: frameDefaultsKey) {
-            let savedFrame = NSRectFromString(saved)
-            var frame = panel.frame
-            frame.size.width = savedFrame.width
-            frame.origin = NSPoint(x: savedFrame.minX, y: savedFrame.maxY - frame.height)
-            if isOnScreen(frame) {
-                place(frame)
-                return
-            }
-        }
-        placeAtDefault()
+        let saved = UserDefaults.standard.string(forKey: frameDefaultsKey).map(NSRectFromString)
+        let size = NSSize(width: saved?.width ?? panel.frame.width, height: panel.frame.height)
+        place(dock.restoredFrame(saved: saved, size: size))
     }
 
     /// Upper right of the screen that has focus, keeping the current size.
@@ -254,13 +256,9 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
                      width: size.width, height: size.height))
     }
 
-    /// On screen means enough of the window shows on some display to grab and use it.
+    /// On screen means the whole window is on some display.
     private func isOnScreen(_ frame: NSRect) -> Bool {
-        guard frame.width > 0, frame.height > 0 else { return false }
-        return NSScreen.screens.contains { screen in
-            let shown = screen.visibleFrame.intersection(frame)
-            return shown.width >= min(frame.width, 100) && shown.height >= min(frame.height, 60)
-        }
+        WindowDock.fitsOnScreen(frame, screens: NSScreen.screens.map(\.visibleFrame))
     }
 
     private func saveFrame() {
@@ -268,7 +266,14 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
     }
 
-    func windowDidMove(_ notification: Notification) { saveFrame() }
+    func windowDidMove(_ notification: Notification) {
+        saveFrame()
+        if !isPlacing { dock.dragMayHaveEnded() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.dock.announce() }
+    }
     func windowDidResize(_ notification: Notification) { saveFrame() }
 
     // MARK: Entry
