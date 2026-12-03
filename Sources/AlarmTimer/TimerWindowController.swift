@@ -30,6 +30,8 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
     /// True while we position the panel ourselves, so only user moves and resizes get saved.
     private var isPlacing = false
     private var dock: DockController!
+    /// Where the window's spot is saved; tests pass a throwaway store.
+    private let defaults: UserDefaults
 
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -45,7 +47,8 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
 
     /// `dockCenter` is how it talks to To Do List; tests pass a private one.
     init(model: TimerModel, tileSize: TileSize = .current(),
-         dockCenter: NotificationCenter = DistributedNotificationCenter.default()) {
+         dockCenter: NotificationCenter = DistributedNotificationCenter.default(), defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.model = model
         self.tileSize = tileSize
         panel = ClickReportingPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 220),
@@ -54,8 +57,10 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         super.init()
 
         configurePanel()
-        dock = DockController(panel: panel, app: "local.alarmtimer", peer: "local.todolist", center: dockCenter)
+        dock = DockController(panel: panel, app: "local.alarmtimer", peer: "local.todolist", center: dockCenter,
+                              defaults: defaults)
         dock.place = { [unowned self] in self.place($0) }
+        dock.save = { [unowned self] in self.defaults.set(NSStringFromRect($0), forKey: self.frameDefaultsKey) }
         configureIdleRow()
         panel.contentView = makeContent()
         refresh()
@@ -240,7 +245,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
 
     /// Puts the window back where the user left it. Only the top-left corner and width are used; the height comes from the tiles.
     private func restoreFrame() {
-        let saved = UserDefaults.standard.string(forKey: frameDefaultsKey).map(NSRectFromString)
+        let saved = defaults.string(forKey: frameDefaultsKey).map(NSRectFromString)
         let size = NSSize(width: saved?.width ?? panel.frame.width, height: panel.frame.height)
         place(dock.restoredFrame(saved: saved, size: size))
     }
@@ -263,7 +268,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
 
     private func saveFrame() {
         guard !isPlacing else { return }
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
+        defaults.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -274,7 +279,11 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
     func windowWillClose(_ notification: Notification) {
         DispatchQueue.main.async { [weak self] in self?.dock.announce() }
     }
-    func windowDidResize(_ notification: Notification) { saveFrame() }
+    func windowDidResize(_ notification: Notification) {
+        saveFrame()
+        // A width change by the user moves this window's edges; tell To Do in case it's attached.
+        if !isPlacing { dock.announce() }
+    }
 
     // MARK: Entry
 

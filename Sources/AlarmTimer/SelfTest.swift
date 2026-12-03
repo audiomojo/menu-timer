@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 func runSelfTest() -> Bool {
     let run = SelfTestRun()
+    let realSettings = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
     testParser(run)
     testCountdownFormat(run)
     testModel(run)
@@ -14,6 +15,8 @@ func runSelfTest() -> Bool {
     testRowLayout(run)
     testDockGeometry(run)
     testDockController(run)
+    let after = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
+    run.expect(after == realSettings, "the self-test left the app's saved window settings alone, got \(after) vs \(realSettings)")
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
     return run.failures == 0
 }
@@ -216,7 +219,8 @@ private func testTileSize(_ run: SelfTestRun) {
     // The window fits its tiles: one more tile, or a bigger size, grows it by exactly that much.
     withTestDefaults { defaults in
         let model = TimerModel(defaults: defaults)
-        let controller = TimerWindowController(model: model, tileSize: .small, dockCenter: NotificationCenter())
+        let controller = TimerWindowController(model: model, tileSize: .small, dockCenter: NotificationCenter(),
+                                               defaults: UserDefaults(suiteName: "AlarmTimerSelfTest-\(UUID().uuidString)")!)
         let panel = controller.panel
         func contentHeight() -> CGFloat { panel.contentRect(forFrameRect: panel.frame).height }
         func tileHeights() -> [CGFloat] {
