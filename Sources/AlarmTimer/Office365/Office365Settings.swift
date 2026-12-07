@@ -11,7 +11,9 @@ struct Office365Settings: Equatable {
     static let redirectURI = "alarmtimer://auth"
     static let callbackScheme = "alarmtimer"
     /// offline_access is what returns a refresh token, so the user stays signed in.
-    static let scopes = "openid profile offline_access Calendars.Read"
+    /// Calendars.ReadBasic covers everything the app reads (subject, start, all-day, cancelled, response)
+    /// without access to meeting bodies or attachments.
+    static let scopes = "openid profile offline_access Calendars.ReadBasic"
     static let defaultTenant = "common"
 
     private static let clientIDKey = "office365ClientID"
@@ -19,7 +21,7 @@ struct Office365Settings: Equatable {
 
     static func load(from defaults: UserDefaults = .standard) -> Office365Settings? {
         guard let clientID = defaults.string(forKey: clientIDKey), !clientID.isEmpty else { return nil }
-        let tenant = defaults.string(forKey: tenantKey).flatMap { $0.isEmpty ? nil : $0 } ?? defaultTenant
+        let tenant = defaults.string(forKey: tenantKey).flatMap { isValidTenant($0) ? $0 : nil } ?? defaultTenant
         return Office365Settings(clientID: clientID, tenant: tenant)
     }
 
@@ -28,10 +30,22 @@ struct Office365Settings: Equatable {
         defaults.set(tenant, forKey: Self.tenantKey)
     }
 
-    private var authority: String { "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0" }
+    /// "common", "organizations", "consumers", a tenant ID or a domain: letters, digits, dots and hyphens.
+    static func isValidTenant(_ tenant: String) -> Bool {
+        tenant.wholeMatch(of: #/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?/#) != nil && !tenant.contains("..")
+    }
+
+    /// Always login.microsoftonline.com; a tenant that isn't valid falls back to "common" rather than crashing.
+    private func endpoint(_ name: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "login.microsoftonline.com"
+        components.path = "/\(Self.isValidTenant(tenant) ? tenant : Self.defaultTenant)/oauth2/v2.0/\(name)"
+        return components.url!
+    }
 
     func authorizeURL(pkce: PKCE, state: String) -> URL {
-        var components = URLComponents(string: "\(authority)/authorize")!
+        var components = URLComponents(url: endpoint("authorize"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "response_type", value: "code"),
@@ -48,7 +62,7 @@ struct Office365Settings: Equatable {
     /// A token request (code redemption or refresh) with the shared fields filled in.
     func tokenRequest(_ parameters: [String: String]) -> URLRequest {
         let fields = parameters.merging(["client_id": clientID, "scope": Self.scopes]) { own, _ in own }
-        var request = URLRequest(url: URL(string: "\(authority)/token")!)
+        var request = URLRequest(url: endpoint("token"))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(formEncode(fields).utf8)

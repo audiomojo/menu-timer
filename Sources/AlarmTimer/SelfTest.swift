@@ -18,6 +18,8 @@ func runSelfTest() -> Bool {
     testRowLayout(run)
     testDockGeometry(run)
     testDockController(run)
+    testDockRejectsBadFrames(run)
+    testSecurity(run)
     let after = ["panelFrame", "dockAttachment"].map { UserDefaults.standard.object(forKey: $0) as? String }
     run.expect(after == realSettings, "the self-test left the app's saved window settings alone, got \(after) vs \(realSettings)")
     print(run.failures == 0 ? "All self-tests passed" : "\(run.failures) self-test failure(s)")
@@ -327,10 +329,10 @@ private func testOffice365SignIn(_ run: SelfTestRun) {
     // RFC 7636 appendix B test vector.
     run.expect(PKCE.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
                "PKCE challenge doesn't match RFC 7636")
-    let verifier = PKCE.random().verifier
+    let verifier = PKCE.random()?.verifier ?? ""
     run.expect(verifier.count == 43 && verifier.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" },
                "PKCE verifier should be 43 URL-safe characters, got \(verifier)")
-    run.expect(PKCE.random().verifier != verifier, "PKCE verifiers should be random")
+    run.expect(PKCE.random()?.verifier != verifier, "PKCE verifiers should be random")
 
     let settings = Office365Settings(clientID: "11111111-2222-3333-4444-555555555555", tenant: "contoso.onmicrosoft.com")
     let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")

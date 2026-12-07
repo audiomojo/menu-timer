@@ -13,7 +13,8 @@ mkdir -p install
 ditto "$APP" "install/$APP"
 ditto -c -k --keepParent "$APP" install/AlarmTimer.zip
 
-pkill -x AlarmTimer 2>/dev/null && sleep 1 || true
+# Only this app, not any process that happens to be called AlarmTimer.
+pkill -f 'AlarmTimer\.app/Contents/MacOS/AlarmTimer$' 2>/dev/null && sleep 1 || true
 rm -rf "/Applications/$APP"
 ditto "$APP" "/Applications/$APP"
 open "/Applications/$APP"

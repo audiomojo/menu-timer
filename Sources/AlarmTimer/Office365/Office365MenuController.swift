@@ -112,6 +112,13 @@ final class Office365MenuController: NSObject, NSMenuDelegate {
         let clientID = clientField.stringValue.trimmingCharacters(in: .whitespaces)
         guard !clientID.isEmpty else { return false }
         let tenant = tenantField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard tenant.isEmpty || Office365Settings.isValidTenant(tenant) else {
+            let invalid = NSAlert()
+            invalid.messageText = "That tenant isn't valid"
+            invalid.informativeText = "Use common, organizations, your tenant ID, or a domain like contoso.onmicrosoft.com."
+            invalid.runModal()
+            return false
+        }
         let settings = Office365Settings(clientID: clientID, tenant: tenant.isEmpty ? Office365Settings.defaultTenant : tenant)
         if settings != current {
             disconnect()  // tokens belong to the old registration

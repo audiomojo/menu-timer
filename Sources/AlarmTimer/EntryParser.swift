@@ -11,6 +11,10 @@ struct Entry: Codable {
 }
 
 enum EntryParser {
+    /// The longest timer accepted. Anything bigger is almost certainly a typo, and a huge number would
+    /// overflow when shown (and, saved, crash the app at every launch).
+    static let maxDuration: TimeInterval = 366 * 86_400
+
     /// Parses "5m", "1h30m", "90s", "20" (minutes) as timers and
     /// "9:30am", "2pm", "14:30", "9:30" (next occurrence) as alarms.
     /// Anything after the time, separated by a space, becomes the label.
@@ -41,6 +45,11 @@ enum EntryParser {
     }
 
     private static func duration(_ text: String) -> TimeInterval? {
+        guard let seconds = rawDuration(text), seconds.isFinite, seconds <= maxDuration else { return nil }
+        return seconds
+    }
+
+    private static func rawDuration(_ text: String) -> TimeInterval? {
         if let minutes = Double(text), text.first?.isNumber == true, minutes.isFinite {
             return minutes * 60
         }
@@ -81,7 +90,8 @@ enum EntryParser {
 }
 
 func formatCountdown(_ interval: TimeInterval) -> String {
-    let total = max(0, Int(interval.rounded(.up)))
+    let safe = interval.isFinite ? min(max(interval, 0), EntryParser.maxDuration) : 0
+    let total = Int(safe.rounded(.up))
     let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
 }

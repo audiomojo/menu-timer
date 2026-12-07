@@ -29,6 +29,16 @@ struct TokenResponse: Decodable {
 
     /// Decodes a reply, throwing the server's message for errors. `invalidGrant` is true when the
     /// refresh token is no longer accepted and the user has to sign in again.
+    /// Like `parse(_:)`, but a reply whose HTTP status isn't a success is never used, whatever its body says.
+    static func parse(_ data: Data, response: URLResponse) throws -> TokenResponse {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            _ = try parse(data)   // throws the server's message when there is one
+            throw Office365Error.server("Microsoft sign-in replied with an error (HTTP \(status)).")
+        }
+        return try parse(data)
+    }
+
     static func parse(_ data: Data) throws -> TokenResponse {
         if let tokens = try? JSONDecoder().decode(TokenResponse.self, from: data) { return tokens }
         if let failure = try? JSONDecoder().decode(Failure.self, from: data) {
@@ -78,8 +88,9 @@ final class MicrosoftAuth: NSObject, ASWebAuthenticationPresentationContextProvi
 
     func signIn() async throws {
         guard let settings else { throw Office365Error.notConfigured }
-        let pkce = PKCE.random()
-        let state = randomURLSafeString(byteCount: 16)
+        guard let pkce = PKCE.random(), let state = randomURLSafeString(byteCount: 16) else {
+            throw Office365Error.server("Couldn't create a secure sign-in request. Try again.")
+        }
         let callback = try await openSignInWindow(settings.authorizeURL(pkce: pkce, state: state))
 
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -117,8 +128,8 @@ final class MicrosoftAuth: NSObject, ASWebAuthenticationPresentationContextProvi
     }
 
     private func redeem(_ parameters: [String: String], _ settings: Office365Settings) async throws {
-        let (data, _) = try await URLSession.shared.data(for: settings.tokenRequest(parameters))
-        let tokens = try TokenResponse.parse(data)
+        let (data, response) = try await URLSession.shared.data(for: settings.tokenRequest(parameters))
+        let tokens = try TokenResponse.parse(data, response: response)
         accessToken = (tokens.accessToken, Date().addingTimeInterval(tokens.expiresIn))
         if let refreshToken = tokens.refreshToken { keychain.set(refreshToken, for: refreshTokenAccount) }
         if let name = tokens.idToken.flatMap(TokenResponse.username(fromIDToken:)) { defaults.set(name, forKey: usernameKey) }

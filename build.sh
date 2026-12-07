@@ -10,7 +10,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/AlarmTimer" "$APP/Contents/MacOS/AlarmTimer"
 cp Info.plist "$APP/Contents/Info.plist"
 cp icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+# Hardened runtime: other programs can't inject code into the app (e.g. with DYLD_INSERT_LIBRARIES) and so
+# can't read its Office 365 sign-in from the keychain. A signing failure stops the build.
+codesign --force --options runtime --sign - "$APP"
+codesign --verify --strict "$APP"
 echo "Built $APP"
 
 if [ "$1" = "--run" ]; then
