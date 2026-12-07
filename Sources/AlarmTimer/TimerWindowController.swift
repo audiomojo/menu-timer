@@ -174,7 +174,7 @@ final class TimerWindowController: NSObject, NSTextFieldDelegate, NSWindowDelega
         let formatter = Calendar.current.isDateInToday(item.entry.end) ? timeFormatter : dayTimeFormatter
         let end = formatter.string(from: item.entry.end)
         switch item.entry.kind {
-        case .alarm: return "Alarm · \(end)"
+        case .alarm: return item.entry.eventID == nil ? "Alarm · \(end)" : "Meeting · \(end)"
         case .timer: return item.isRinging ? "Time's up!" : "Timer · ends \(end)"
         }
     }

@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var tileSizeMenu = ChoiceMenuController<TileSize>(title: "Tile Size") { [weak self] size in
         self?.windowController.tileSize = size
     }
+    private lazy var meetingSync = MeetingSync(model: model, auth: auth)
+    private let auth = MicrosoftAuth()
+    private lazy var office365Menu = Office365MenuController(auth: auth, sync: meetingSync)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -29,11 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let windowMenu = NSMenu()
         windowMenu.addItem(soundMenu.makeItem())
         windowMenu.addItem(tileSizeMenu.makeItem())
+        windowMenu.addItem(office365Menu.makeItem())
         windowController.panel.contextMenu = windowMenu
         model.onUpdate = { [weak self] in self?.refresh() }
         model.onFire = { [weak self] in self?.windowController.show() }
         refresh()
         windowController.show()
+        meetingSync.start()
     }
 
     private func refresh() {
@@ -60,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(soundMenu.makeItem())
         menu.addItem(tileSizeMenu.makeItem())
+        menu.addItem(office365Menu.makeItem())
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.target = self
         login.state = LoginItem.isEnabled ? .on : .off

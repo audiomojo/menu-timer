@@ -10,6 +10,9 @@ func runSelfTest() -> Bool {
     testModel(run)
     testPersistence(run)
     testOutlookMeeting(run)
+    testOffice365SignIn(run)
+    testGraphCalendar(run)
+    testMeetingSync(run)
     testSounds(run)
     testTileSize(run)
     testRowLayout(run)
@@ -318,4 +321,138 @@ private func testDigits(_ run: SelfTestRun, in view: CountdownView, name: String
                    width / (view.bounds.width * CountdownView.maxWidthFill))
     run.expect(abs(fill - CountdownView.sizeFactor) < 0.01,
                "digits should be drawn at \(CountdownView.sizeFactor) of the size that fits in \(name), got \(fill)")
+}
+
+private func testOffice365SignIn(_ run: SelfTestRun) {
+    // RFC 7636 appendix B test vector.
+    run.expect(PKCE.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+               "PKCE challenge doesn't match RFC 7636")
+    let verifier = PKCE.random().verifier
+    run.expect(verifier.count == 43 && verifier.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" },
+               "PKCE verifier should be 43 URL-safe characters, got \(verifier)")
+    run.expect(PKCE.random().verifier != verifier, "PKCE verifiers should be random")
+
+    let settings = Office365Settings(clientID: "11111111-2222-3333-4444-555555555555", tenant: "contoso.onmicrosoft.com")
+    let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+    let url = settings.authorizeURL(pkce: pkce, state: "xyz")
+    let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    run.expect(url.absoluteString.hasPrefix("https://login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/authorize?"),
+               "authorize URL has wrong endpoint: \(url)")
+    run.expect(query["client_id"] == settings.clientID && query["response_type"] == "code" && query["state"] == "xyz"
+               && query["redirect_uri"] == "alarmtimer://auth" && query["code_challenge_method"] == "S256"
+               && query["code_challenge"] == pkce.challenge && query["scope"]?.contains("Calendars.Read") == true
+               && query["scope"]?.contains("offline_access") == true,
+               "authorize URL query is wrong: \(query)")
+
+    let token = settings.tokenRequest(["grant_type": "refresh_token", "refresh_token": "a+b/c=d&e"])
+    let body = String(data: token.httpBody ?? Data(), encoding: .utf8) ?? ""
+    run.expect(token.httpMethod == "POST" && token.url?.absoluteString == "https://login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/token",
+               "token request has wrong method or URL")
+    run.expect(body.contains("refresh_token=a%2Bb%2Fc%3Dd%26e") && body.contains("client_id=\(settings.clientID)")
+               && body.contains("grant_type=refresh_token") && body.contains("scope=openid%20profile%20offline_access%20Calendars.Read"),
+               "token request body is wrong: \(body)")
+
+    withTestDefaults { defaults in
+        run.expect(Office365Settings.load(from: defaults) == nil, "no settings should load as nil")
+        Office365Settings(clientID: "abc", tenant: "").save(in: defaults)
+        run.expect(Office365Settings.load(from: defaults)?.tenant == "common", "blank tenant should default to common")
+    }
+
+    // Token replies: success, errors with the server's message, and the account name for display.
+    let ok = try? TokenResponse.parse(Data(#"{"access_token":"AT","expires_in":3599,"refresh_token":"RT","token_type":"Bearer"}"#.utf8))
+    run.expect(ok?.accessToken == "AT" && ok?.refreshToken == "RT" && ok?.expiresIn == 3599, "token reply didn't parse")
+    do {
+        _ = try TokenResponse.parse(Data(#"{"error":"invalid_grant","error_description":"AADSTS70008: The refresh token has expired.\r\nTrace ID: 1"}"#.utf8))
+        run.expect(false, "error reply should throw")
+    } catch let error as TokenResponse.TokenError {
+        run.expect(error.invalidGrant && error.localizedDescription == "AADSTS70008: The refresh token has expired.",
+                   "error reply gave \(error.code): \(error.localizedDescription)")
+    } catch {
+        run.expect(false, "error reply threw the wrong error: \(error)")
+    }
+    let idToken = [#"{"alg":"none"}"#, #"{"name":"Rich","preferred_username":"rich@contoso.com"}"#]
+        .map { base64URL(Data($0.utf8)) }.joined(separator: ".") + ".sig"
+    run.expect(TokenResponse.username(fromIDToken: idToken) == "rich@contoso.com", "username from ID token is wrong")
+    run.expect(TokenResponse.username(fromIDToken: "garbage") == nil, "bad ID token should give no username")
+}
+
+private func testGraphCalendar(_ run: SelfTestRun) {
+    let now = GraphCalendar.parseUTC("2026-10-24T15:00:00.0000000")!
+    run.expect(now.timeIntervalSince1970 == 1_792_854_000, "Graph UTC time parsed wrong: \(now)")
+
+    let request = GraphCalendar.todaysMeetingsRequest(token: "AT", now: now)
+    let url = request.url?.absoluteString ?? ""
+    run.expect(url.hasPrefix("https://graph.microsoft.com/v1.0/me/calendarView?") && url.contains("startDateTime=2026-10-24T15:00:00Z")
+               && url.contains("endDateTime="), "calendarView URL is wrong: \(url)")
+    run.expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer AT"
+               && request.value(forHTTPHeaderField: "Prefer") == "outlook.timezone=\"UTC\"", "calendarView headers are wrong")
+
+    let json = #"""
+    {"value":[
+      {"id":"standup","subject":"Standup","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T16:00:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"accepted"}},
+      {"id":"holiday","subject":"Holiday","isAllDay":true,"isCancelled":false,"start":{"dateTime":"2026-10-24T00:00:00.0000000","timeZone":"UTC"}},
+      {"id":"cancelled","subject":"Cancelled","isAllDay":false,"isCancelled":true,"start":{"dateTime":"2026-10-24T17:00:00.0000000","timeZone":"UTC"}},
+      {"id":"declined","subject":"Declined","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:00:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"declined"}},
+      {"id":"tentative","subject":"Maybe","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:30:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"tentativelyAccepted"}},
+      {"id":"unanswered","subject":"Unanswered","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T18:45:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"notResponded"}},
+      {"id":"started","subject":"Already going","isAllDay":false,"isCancelled":false,"start":{"dateTime":"2026-10-24T14:30:00.0000000","timeZone":"UTC"}},
+      {"id":"untitled","subject":"  ","start":{"dateTime":"2026-10-24T19:30:00.0000000","timeZone":"UTC"}}
+    ]}
+    """#
+    do {
+        let meetings = try GraphCalendar.meetings(from: Data(json.utf8), now: now)
+        run.expect(meetings.map { $0.eventID ?? "" } == ["standup", "untitled"], "wrong meetings kept: \(meetings.map { $0.eventID ?? "" })")
+        run.expect(meetings.map(\.label) == ["Standup", "Meeting"], "wrong meeting labels: \(meetings.map(\.label))")
+        run.expect(meetings.map { $0.end.timeIntervalSince(now) } == [3600, 16200], "wrong meeting times")
+        run.expect(meetings.allSatisfy { $0.kind == .alarm }, "meetings should be alarms")
+    } catch {
+        run.expect(false, "calendar reply didn't parse: \(error)")
+    }
+    do {
+        _ = try GraphCalendar.meetings(from: Data(#"{"error":{"code":"InvalidAuthenticationToken","message":"Access token has expired."}}"#.utf8), now: now)
+        run.expect(false, "Graph error reply should throw")
+    } catch {
+        run.expect(error.localizedDescription == "Access token has expired.", "Graph error gave: \(error.localizedDescription)")
+    }
+}
+
+@MainActor
+private func testMeetingSync(_ run: SelfTestRun) {
+    withTestDefaults { defaults in
+        let model = TimerModel(defaults: defaults)
+        let base = Date().addingTimeInterval(3600)
+        func meeting(_ id: String, _ label: String, at minutes: TimeInterval) -> Entry {
+            Entry(kind: .alarm, end: base.addingTimeInterval(minutes * 60), label: label, eventID: id)
+        }
+        @MainActor func meetingLabels() -> [String] { model.timers.filter { $0.entry.eventID != nil }.map(\.entry.label) }
+
+        model.add(EntryParser.parse("5m Tea")!)
+        model.syncMeetings([meeting("a", "Standup", at: 0), meeting("b", "1:1", at: 0), meeting("c", "Review", at: 60)])
+        run.expect(meetingLabels() == ["Standup", "1:1", "Review"] || meetingLabels() == ["1:1", "Standup", "Review"],
+                   "meetings at the same time should both show: \(meetingLabels())")
+        run.expect(model.timers.count == 4 && model.timers.first?.entry.label == "Tea", "hand-entered timer should be kept and sorted first")
+
+        model.syncMeetings([meeting("a", "Standup", at: 0), meeting("b", "1:1", at: 0), meeting("c", "Review", at: 60)])
+        run.expect(model.timers.count == 4, "syncing the same meetings again shouldn't duplicate them")
+
+        model.syncMeetings([meeting("a", "Standup", at: 0), meeting("c", "Design Review", at: 90)])
+        run.expect(meetingLabels() == ["Standup", "Design Review"], "cancelled meeting should go and renamed one update: \(meetingLabels())")
+        let review = model.timers.first { $0.entry.eventID == "c" }
+        run.expect(review.map { abs($0.entry.end.timeIntervalSince(base) - 5400) < 0.001 } == true, "moved meeting should get its new time")
+
+        if let standup = model.timers.first(where: { $0.entry.eventID == "a" }) { model.remove(id: standup.id) }
+        model.syncMeetings([meeting("a", "Standup", at: 0), meeting("c", "Design Review", at: 90)])
+        run.expect(meetingLabels() == ["Design Review"], "a stopped meeting shouldn't come back on the next sync: \(meetingLabels())")
+
+        let relaunched = TimerModel(defaults: defaults)
+        relaunched.syncMeetings([meeting("a", "Standup", at: 0), meeting("c", "Design Review", at: 90)])
+        run.expect(relaunched.timers.compactMap(\.entry.eventID) == ["c"], "meeting IDs and stopped meetings should survive a relaunch")
+
+        relaunched.syncMeetings([])
+        relaunched.syncMeetings([meeting("a", "Standup", at: 0)])
+        run.expect(relaunched.timers.compactMap(\.entry.eventID) == ["a"], "a stopped meeting that left the calendar and came back should show again")
+        run.expect(relaunched.timers.contains { $0.entry.label == "Tea" }, "hand-entered timer should survive meeting syncs")
+        run.expect(relaunched.add(EntryParser.parse("2m")!), "typed timers still work alongside meetings")
+        relaunched.removeAll()
+    }
 }
